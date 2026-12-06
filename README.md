@@ -1,2 +1,2 @@
 # Humanlike-Suguru-Solver (W.I.P)
-Solve a sudoku by repeatedly applying common sudoku solving rules. Generating step-by-step solve instructions.
+Solve a suguru (tectonic) puzzle by repeatedly applying common solving rules. Generating step-by-step solve instructions.
