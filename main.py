@@ -1,0 +1,601 @@
+import sys
+import os
+from itertools import combinations
+
+
+#rows, columns, and total size
+gridsize = [0, 0, 0]
+grid = []
+validdigs = []
+cellgroups = []
+groupcells = []
+remgroupdigs = []
+
+allrules = "ors"
+
+
+def printhelp():
+    print("Usage: ", sys.argv[0], " <file|grid>")
+    print("A grid is given by two numbers (board x and y dimensions), followed by")
+    print("the board with the starting digits and the board storing the regions for each cell")
+    print("Numbers are delimited by spaces")
+    print("A file consists of lines of grids")
+    print("")
+    print("-h --help             Print this message")
+    print("--output <file>       Outputs to file")
+    print("--steps               Output steps along with solution")
+    print("--start               Output starting grid along with solution")
+    print("--format              Print suguru boards in a human-readable format")
+    print("--allow <rulestr>     Only allow these rules to be used")
+    print("--disallow <rulestr>  Don't allow these rules to be used")
+    print("--rules               Print the rules used in --steps")
+    print("--filter <filter>     Filter out certain sudokus")
+    print("")
+    print("A filter is a comma-separated list of expressions")
+    print("For example 'steps<=50' filters out solutions which")
+    print("take more than 50 steps")
+    print("Filters support the following variables:")
+    print("startdigs            The amount of starting digits")
+    print("steps                The total amount of steps")
+    print("rules                The amount of unique rules used")
+    print("numx                 The amount of times rule 'x' was used")
+
+    return 0
+
+def printrules():
+    print("Rules are of form rule(args)")
+    print("")
+    print("o(x,y)       Only possible digit at x is y")
+    print("r(x,y)       Only possible place for y in the region is x")
+
+    print("s(x,y)       Basic recursive search, used when all other rules fail")
+
+def setgrid(gridstr: str):
+    global grid
+    global gridsize
+    global cellgroups
+    global groupcells
+
+    gridlist = gridstr.split()
+    gridsize[0] = int(gridlist[0])
+    gridsize[1] = int(gridlist[1])
+    gridsize[2] = gridsize[0] * gridsize[1]
+
+    grid.clear()
+    for i in range(3, gridsize[2] + 3):
+        grid.append(gridlist[i])
+
+    cellgroups.clear()
+    groupcells.clear()
+    for i in range(gridsize[2] + 3, gridsize[2] * 2 + 3):
+        cellgroups.append(int(gridlist[i]) - 1)
+        while len(groupcells) < int(gridlist[i]):
+            groupcells.append([])
+        groupcells[int(gridlist[i]) - 1].append(i - gridsize[2] - 3)
+
+def validategrid(printerr: bool = True):
+    global grid
+    global cellgroups
+
+    if len(grid) != cellgroups[2]:
+        if printerr:
+            print("Invalid grid: ", grid, "\nGrid is incorrect size")
+        return False
+    for i in range(len(grid)):
+        if not grid[i].isdigit():
+            if printerr:
+                print("Invalid grid: ", grid, "\nGrid must contain only digits")
+            return False
+
+    return True
+
+def verifysolution(grid):
+    global gridsize
+    global groupcells
+
+    for groupi in range(len(groupcells)):
+        group = groupcells[groupi]
+        grouphas = [0 for i in range(len(group))]
+
+        for cell in group:
+            if grid[cell] == "0":
+                return False
+
+            grouphas[int(grid[cell]) - 1] += 1
+
+        for i in range(9):
+            if grouphas[i] != 1:
+                return False
+
+    for cell in range(gridsize[2]):
+        c = grid[cell]
+
+        for neighbor in getcellneighbors(cell):
+            if grid[neighbor] == c:
+                return False
+
+    return True
+
+def filtergrid(filter: str, steps: list, start: list):
+    translation = str.maketrans("", "", " \t\n\r")
+    filter = filter.translate(translation)
+
+    if filter == "":
+        return True
+
+    variables = {"startdigs" : 0, "steps" : len(steps), "rules" : 0}
+    for rule in allrules:
+        variables["num" + rule] = 0
+    
+    for step in steps:
+        key = "num" + step[0]
+        variables[key] += 1
+        if variables[key] == 1:
+            variables["rules"] += 1
+
+    for startdig in start:
+        if startdig != "0":
+            variables["startdigs"] += 1
+
+
+    subfilters = filter.split(",")
+
+    for subfilter in subfilters:
+        leftside = ""
+        comparator = ""
+        rightside = ""
+        phase = 0
+
+        for i in range(len(subfilter)):
+            c = subfilter[i]
+
+            if c == ">" or c == "<" or c == "=":
+                if phase == 2:
+                    return True # If invalid filter, default to True
+                phase = 1
+                comparator = comparator + c
+            elif phase == 0:
+                leftside = leftside + c
+            else:
+                rightside = rightside + c
+                phase = 2
+
+        if leftside == "" or rightside == "":
+            return True
+
+        leftval = 0
+        rightval = 0
+        if variables.get(leftside, None) != None:
+            leftval = variables.get(leftside)
+        elif leftside.isdigit():
+            leftval = int(leftside)
+        else:
+            return True
+        if variables.get(rightside, None) != None:
+            rightval = variables.get(rightside)
+        elif rightside.isdigit():
+            rightval = int(rightside)
+        else:
+            return True
+
+        res = False
+        if comparator == ">=":
+            res = leftval >= rightval
+        elif comparator == "<=":
+            res = leftval <= rightval
+        elif comparator == "==":
+            res = leftval == rightval
+        else:
+            return True
+
+        if res == True:
+            continue
+        else:
+            return False
+
+
+    return True
+
+def getgridstr(grid, formatted = False):
+    s = ""
+    if not formatted:
+        for i in range(len(grid)):
+            s = s + " " + str(grid[i])
+    
+    else:
+        global gridsize
+
+        for i in range(len(grid)):
+            s = s + f" {grid[i]} "
+            if i%(gridsize[1]) == (gridsize[1] - 1):
+                s = s + "\n"
+    
+    return s
+
+def gridsolved():
+    return not ("0" in grid)
+
+def getcellrow(cell: int):
+    global gridsize
+
+    return cell//(gridsize[1])
+
+def getcellcol(cell: int):
+    global gridsize
+
+    return cell%(gridsize[1])
+
+def getcellgroup(cell: int):
+    
+    return cellgroups[cell]
+
+
+def getgroupcells(group: int):
+    global groupcells
+
+    return groupcells[group]
+
+def getcellneighbors(cell: int):
+    global gridsize
+    res = []
+
+    cellrow = getcellrow(cell)
+    cellcol = getcellcol(cell)
+
+    for r in range(cellrow - 1, cellrow + 2):
+        for c in range(cellcol - 1, cellcol + 2):
+            if r == cellrow and c == cellcol:
+                continue
+
+            res.append(r * gridsize[1] + c)
+
+    return res
+
+
+def countcellspossibledigcounts(cells):
+    global validdigs
+
+    res = {"1" : 0, "2" : 0, "3" : 0, "4" : 0, "5" : 0,"6" : 0, "7" : 0,"8" : 0, "9" : 0}
+
+    for i in cells:
+        for c in validdigs[i]:
+            res[c] += 1
+
+    return res
+
+def findpossibledigincells(cells, dig: str):
+    global validdigs
+
+    for i in cells:
+        if dig in validdigs[i]:
+            return i
+
+    return -1
+
+def gridcellisset(cell: int):
+    return grid[cell] != "0"
+
+# Generate all n-element subsets of 1-9 (ordered)
+def generatesubsets(n: int):
+    cur = [i for i in range(1, n + 1)]
+    yield cur
+
+    while True:
+
+        incindex = n - 1
+        while cur[incindex] == 9 + incindex - (n - 1):
+            incindex -= 1
+            if incindex == -1:
+                return
+
+        newdig = cur[incindex] + 1
+        for ind in range(incindex, n):
+            if newdig > 9:
+                return
+
+            cur[ind] = newdig
+            newdig += 1
+
+        yield cur
+
+def generatestrsubsets(n: int):
+    cur = ""
+    for i in range(1, n + 1):
+        cur = cur + str(i)
+    yield cur
+
+    while True:
+
+        incindex = n - 1
+        while int(cur[incindex]) == 9 + incindex - (n - 1):
+            incindex -= 1
+            if incindex == -1:
+                return
+
+        newdig = int(cur[incindex]) + 1
+        for ind in range(incindex, n):
+            if newdig > 9:
+                return
+
+            cur = cur[:ind] + str(newdig) + cur[ind+1:]
+            newdig += 1
+
+        yield cur
+
+def isstrsubset(subsetstr: str, wholestr: str):
+    subsetlen = len(subsetstr)
+    if subsetlen == 0:
+        return True
+    subseti = 0
+
+    for i in range(0, len(wholestr)):
+        if wholestr[i] == subsetstr[subseti]:
+            subseti += 1
+
+            if subseti == subsetlen:
+                return True
+
+    return False
+
+def strhaschars(checkstr: str, chars: str):
+    res = ""
+    charslen = len(chars)
+
+    for i in range(charslen):
+        if chars[i] in checkstr:
+            res = res + chars[i]
+
+    return (len(res) != 0, res)
+
+def strlackschars(checkstr: str, chars: str):
+    res = ""
+    charslen = len(chars)
+
+    for i in range(charslen):
+        if chars[i] not in checkstr:
+            res = res + chars[i]
+
+    return (len(res) != 0, res)
+
+# Resets validdigs, remgroupsdigs
+def resetgridparams():
+    global grid
+    global gridsize
+    global validdigs
+    global remgroupdigs
+    
+    validdigs.clear()
+    for i in range(gridsize[2]):
+        maxint = len(getgroupcells(getcellgroup(i)))
+        validdigs.append("123456789"[:maxint])
+    remgroupdigs.clear()
+    for i in range(len(groupcells)):
+        maxint = len(getgroupcells(i))
+        remgroupdigs.append("123456789"[:maxint])
+
+    for i in range(gridsize[2]):
+        c = grid[i]
+        if c != "0":
+            validdigs[i] = c
+
+            group = getcellgroup(i)
+
+            remgroupdigs[group] = remgroupdigs[group].replace(c, "")
+            for celli in getgroupcells(group):
+                if i == celli:
+                    continue
+                validdigs[celli] = validdigs[celli].replace(c, "")
+
+            for celli in getcellneighbors(i):
+                validdigs[celli] = validdigs[celli].replace(c, "")
+
+def updategridparams(i: int):
+    global grid
+    global gridsize
+    global validdigs
+    global remgroupdigs
+
+    c = grid[i]
+    if c != "0":
+        validdigs[i] = c
+
+        group = getcellgroup(i)
+        
+        remgroupdigs[group] = remgroupdigs[group].replace(c, "")
+        for celli in getgroupcells(group):
+            if i == celli:
+                continue
+            validdigs[celli] = validdigs[celli].replace(c, "")
+
+        for celli in getcellneighbors(i):
+            validdigs[celli] = validdigs[celli].replace(c, "")
+
+
+def applyrules(rules: str = "*"):
+    global grid
+    global validdigs
+    global remcoldigs
+    global remrowdigs
+    global remunitdigs
+
+    # BASIC RULE
+    if rules == "*" or "o" in rules:
+        pass
+
+    if rules == "*" or "r" in rules:
+        pass
+
+    
+
+
+    #Returns (success, step, changes = list[celli: int, validdigs: str])
+    return (False, "", [])
+
+def solvegrid(output: bool = False, outputargs = ["", False, False, False, False, "*", ""]):
+    global grid
+    global validdigs
+    global remcoldigs
+    global remrowdigs
+    global remunitdigs
+
+    start = grid.copy()
+    steps = []
+
+    resetgridparams()
+
+    while not gridsolved():
+        (success, dostep, changes) = applyrules(outputargs[5])
+
+        if not success:
+            if outputargs[3]:
+                print("Failed to solve sudoku:", ("\n" if outputargs[4] else " "), getgridstr(start, outputargs[4]), sep="")
+            return 1
+
+        steps.append(dostep)
+
+        for change in changes:
+
+            if len(change[1]) == 1:
+                grid[change[0]] = change[1]
+
+                updategridparams(change[0])
+
+            else:
+                validdigs[change[0]] = change[1]
+
+    if not verifysolution(grid):
+        # Something must have gone wrong, the solution is incorrect
+
+        print("ERROR")
+        exit(1)
+
+    if not filtergrid(outputargs[6], steps, start):
+        return grid
+
+    if output:
+        if outputargs[0] == "":
+            if outputargs[2]:
+                print(getgridstr(start, outputargs[4]) + (" " if not outputargs[4] else "\n"), end="")
+
+            print(getgridstr(grid, outputargs[4]), end="")
+
+            if outputargs[1]:
+                for step in steps:
+                    print((" " if not outputargs[4] else "") + step, end="")
+            print("")
+
+        else:
+            with open(outputargs[0], "a") as file:
+                if outputargs[2]:
+                    file.write(getgridstr(start, outputargs[4]) + (" " if not outputargs[4] else "\n"))
+
+                file.write(getgridstr(grid, outputargs[4]))
+
+                if outputargs[1]:
+                    for step in steps:
+                        file.write((" " if not outputargs[4] else "") + step)
+                file.write("\n")
+
+
+    return grid
+
+def main():
+    global grid
+
+    args = sys.argv[1:]
+
+    if not args:
+        printhelp()
+        return 0
+
+    mainarg = ""
+
+    outputfile = ""
+    outputsteps = False
+    outputstart = False
+    formatboards = False
+    allowedrules = allrules
+    solutionfilter = ""
+
+    skipnext = False
+
+    for i in range(0, len(args)):
+        if skipnext:
+            skipnext = False
+            continue
+        arg = args[i]
+
+        if arg == "--output":
+            if i == len(args):
+                print("Invalid syntax: --output requires file")
+                return 1
+
+            outputfile = args[i + 1]
+            skipnext = True
+        elif arg == "--steps":
+            outputsteps = True
+        elif arg == "--start":
+            outputstart = True
+        elif arg == "--format":
+            formatboards = True
+        elif arg == "--allow":
+            if i == len(args):
+                print("Invalid syntax: --allow requires ruleset")
+                return 1
+
+            allowedrules = args[i + 1]
+            skipnext = True
+        elif arg == "--disallow":
+            if i == len(args):
+                print("Invalid syntax: --disallow requires ruleset")
+                return 1
+
+            for c in args[i + 1]:
+                allowedrules = allowedrules.replace(c, "")
+            skipnext = True
+        elif arg == "-h" or arg == "--help":
+            printhelp()
+            return 0
+        elif arg == "--rules":
+            printrules()
+            return 0
+        elif arg == "--filter":
+            if i == len(args):
+                print("Invalid syntax: --filter requires an argument")
+                return 1
+
+            solutionfilter = args[i+1]
+            skipnext = True
+        else:
+            mainarg = arg.rstrip()
+            break
+
+
+    if allowedrules == allrules:
+        allowedrules = "*"
+
+
+    if os.path.isfile(mainarg):
+        with open(mainarg, "r") as file:
+            for line in file:
+
+                setgrid(line.rstrip())
+                if not validategrid(False):
+                    continue
+
+                solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules, solutionfilter])
+
+    else:
+        setgrid(mainarg)
+        if not validategrid(True):
+            print("Couldn't parse ", mainarg)
+            print("Invalid filename or grid")
+            return 1
+
+        solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules, solutionfilter])
+
+
+
+
+if __name__ == "__main__":
+    main()
