@@ -35,6 +35,9 @@ def printhelp():
     print("For example 'steps<=50' filters out solutions which")
     print("take more than 50 steps")
     print("Filters support the following variables:")
+    print("xsize                Board column count")
+    print("ysize                Board row count")
+    print("size                 Board size")
     print("startdigs            The amount of starting digits")
     print("steps                The total amount of steps")
     print("rules                The amount of unique rules used")
@@ -159,14 +162,14 @@ def verifysolution(grid):
 
     return True
 
-def filtergrid(filter: str, steps: list, start: list):
+def filtergrid(filter: str, steps: list, start: list, gridsize: list):
     translation = str.maketrans("", "", " \t\n\r")
     filter = filter.translate(translation)
 
     if filter == "":
         return True
 
-    variables = {"startdigs" : 0, "steps" : len(steps), "rules" : 0}
+    variables = {"xsize" : gridsize[1], "ysize" : gridsize[0], "size" : gridsize[2], "startdigs" : 0, "steps" : len(steps), "rules" : 0}
     for rule in allrules:
         variables["num" + rule] = 0
     
@@ -222,7 +225,11 @@ def filtergrid(filter: str, steps: list, start: list):
             return True
 
         res = False
-        if comparator == ">=":
+        if comparator == ">":
+            res = leftval > rightval
+        elif comparator == "<":
+            res = leftval < rightval
+        elif comparator == ">=":
             res = leftval >= rightval
         elif comparator == "<=":
             res = leftval <= rightval
@@ -239,19 +246,35 @@ def filtergrid(filter: str, steps: list, start: list):
 
     return True
 
-def getgridstr(grid, formatted = False):
+def getgridstr(grid, formatted = False, withsize = False, withregions = False):
+    global gridsize
+
     s = ""
     if not formatted:
+        if withsize:
+            s = f"{gridsize[0]} {gridsize[1]} "
         for i in range(len(grid)):
-            s = s + " " + str(grid[i])
+            if i != 0:
+                s = s + " "
+            s = s + str(grid[i])
+        if withregions:
+            for i in range(len(grid)):
+                s = s + " " + str(getcellgroup(i) + 1)
     
     else:
-        global gridsize
-
+        if withsize:
+            s = f"{gridsize[0]} {gridsize[1]}\n"
+        
         for i in range(len(grid)):
             s = s + f" {grid[i]} "
             if i%(gridsize[1]) == (gridsize[1] - 1):
                 s = s + "\n"
+
+        if withregions:
+            for i in range(len(grid)):
+                s = s + f" {getcellgroup(i) + 1} "
+                if i%(gridsize[1]) == (gridsize[1] - 1):
+                    s = s + "\n"
     
     return s
 
@@ -565,6 +588,7 @@ def applyrules(rules: str = "*"):
 
 def solvegrid(output: bool = False, outputargs = ["", False, False, False, False, "*", ""]):
     global grid
+    global gridsize
     global validdigs
     global remgroupdigs
 
@@ -596,13 +620,13 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
         print("ERROR")
         exit(1)
 
-    if not filtergrid(outputargs[6], steps, start):
+    if not filtergrid(outputargs[6], steps, start, gridsize):
         return grid
 
     if output:
         if outputargs[0] == "":
             if outputargs[2]:
-                print(getgridstr(start, outputargs[4]) + (" " if not outputargs[4] else "\n"), end="")
+                print(getgridstr(start, outputargs[4], True, True) + (" " if not outputargs[4] else "\n"), end="")
 
             print(getgridstr(grid, outputargs[4]), end="")
 
@@ -613,7 +637,7 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
         else:
             with open(outputargs[0], "a") as file:
                 if outputargs[2]:
-                    file.write(getgridstr(start, outputargs[4]) + (" " if not outputargs[4] else "\n"))
+                    file.write(getgridstr(start, outputargs[4], True, True) + (" " if not outputargs[4] else "\n"))
 
                 file.write(getgridstr(grid, outputargs[4]))
 
