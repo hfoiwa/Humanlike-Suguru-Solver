@@ -11,7 +11,7 @@ cellgroups = []
 groupcells = []
 remgroupdigs = []
 
-allrules = "ors"
+allrules = "orbnps"
 
 
 def printhelp():
@@ -47,6 +47,13 @@ def printrules():
     print("")
     print("o(x,y)       Only possible digit at x is y")
     print("r(x,y)       Only possible place for y in the region is x")
+    print("b(d,x1,...,xn) These cells block digit d from shared neighbors")
+    # For example cells [2, 3], [2, 3] means no other 2 or 3 in group,
+    # This also extends to just where n cells have non-zero subset of the same n digits, 
+    # for example [2, 3], [3, 4], [2, 4] means no other 2, 3, or 4 in group
+    print("n(x1,...,xn) These cells all have only the same n possible digits")
+    # For example cells [2, 3], [2, 3, 4] with no 2 or 3 elsewhere means 4 can be removed
+    print("p(x1,...,xn) These cells must all have the same set of digits")
 
     print("s(x,y)       Basic recursive search, used when all other rules fail")
 
@@ -71,7 +78,7 @@ def setgrid(gridstr: str):
         cellgroups.append(int(gridlist[i]) - 1)
         while len(groupcells) < int(gridlist[i]):
             groupcells.append([])
-        groupcells[int(gridlist[i]) - 1].append(i - gridsize[2] - 3)
+        groupcells[int(gridlist[i]) - 1].append(i - gridsize[2] - 2)
 
 def validategrid(printerr: bool = True):
     global grid
@@ -457,6 +464,101 @@ def applyrules(rules: str = "*"):
                     cell = possible[0]
                     return (True, f"r({cell},{dig})", [(cell, dig)])
 
+
+    # Candidate cells sharing a digit block that digit from their common neighbors
+    if rules == "*" or "b" in rules:
+        for region, region_cells in enumerate(groupcells):
+            region_size = len(region_cells)
+            region_digs = "123456789"[:region_size]
+
+            for dig in region_digs:
+                possible = [cell for cell in region_cells
+                            if grid[cell] == "0" and dig in validdigs[cell]]
+
+                if len(possible) < 2:
+                    continue
+
+                shared_neighbors = set(getcellneighbors(possible[0]))
+                for cell in possible[1:]:
+                    shared_neighbors &= set(getcellneighbors(cell))
+
+                changes = []
+                for cell in shared_neighbors:
+                    if grid[cell] == "0" and cell not in region_cells:
+                        if dig in validdigs[cell]:
+                            changes.append((cell, validdigs[cell].replace(dig, "")))
+
+                if changes:
+                    cellstr = ",".join(str(cell) for cell in possible)
+                    return (True, f"b({dig},{cellstr})", changes)
+
+    # Naked subsets: n cells in a region have only the same n possible digits
+    if rules == "*" or "n" in rules:
+        for region_cells in groupcells:
+            region_size = len(region_cells)
+
+            for subset_size in range(2, region_size):
+                for subset in combinations("123456789"[:region_size], subset_size):
+                    subsetstr = "".join(subset)
+                    matching = []
+
+                    for cell in region_cells:
+                        if grid[cell] == "0" and len(validdigs[cell]) <= subset_size:
+                            if all(dig in subsetstr for dig in validdigs[cell]):
+                                matching.append(cell)
+
+                    if len(matching) != subset_size:
+                        continue
+
+                    changes = []
+                    for cell in region_cells:
+                        if cell in matching or grid[cell] != "0":
+                            continue
+                        (has, _) = strhaschars(validdigs[cell], subsetstr)
+                        if has:
+                            candidates = validdigs[cell]
+                            for dig in subsetstr:
+                                candidates = candidates.replace(dig, "")
+                            if candidates:
+                                changes.append((cell, candidates))
+
+                    if changes:
+                        cellstr = ",".join(str(cell) for cell in matching)
+                        return (True, f"n({cellstr})", changes)
+
+    # Hidden subsets: n digits occur only in n cells of a region
+    if rules == "*" or "p" in rules:
+        for region_index, region_cells in enumerate(groupcells):
+            region_size = len(region_cells)
+
+            for subset_size in range(2, region_size):
+                remaining = remgroupdigs[region_index]
+                for subset in combinations(remaining, subset_size):
+                    subsetstr = "".join(subset)
+
+                    if any(findpossibledigincells(region_cells, dig) == -1
+                           for dig in subsetstr):
+                        continue
+
+                    matching = set()
+                    for dig in subsetstr:
+                        for cell in region_cells:
+                            if grid[cell] == "0" and dig in validdigs[cell]:
+                                matching.add(cell)
+
+                    if len(matching) != subset_size:
+                        continue
+
+                    changes = []
+                    for cell in matching:
+                        candidates = "".join(dig for dig in validdigs[cell]
+                                             if dig in subsetstr)
+                        if candidates and candidates != validdigs[cell]:
+                            changes.append((cell, candidates))
+
+                    if changes:
+                        cellstr = ",".join(str(cell) for cell in sorted(matching))
+                        return (True, f"p({cellstr})", changes)
 
     return (False, "", [])
 
