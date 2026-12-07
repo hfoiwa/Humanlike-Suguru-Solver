@@ -62,12 +62,12 @@ def setgrid(gridstr: str):
     gridsize[2] = gridsize[0] * gridsize[1]
 
     grid.clear()
-    for i in range(3, gridsize[2] + 3):
+    for i in range(2, gridsize[2] + 2):
         grid.append(gridlist[i])
 
     cellgroups.clear()
     groupcells.clear()
-    for i in range(gridsize[2] + 3, gridsize[2] * 2 + 3):
+    for i in range(gridsize[2] + 2, gridsize[2] * 2 + 2):
         cellgroups.append(int(gridlist[i]) - 1)
         while len(groupcells) < int(gridlist[i]):
             groupcells.append([])
@@ -75,17 +75,55 @@ def setgrid(gridstr: str):
 
 def validategrid(printerr: bool = True):
     global grid
+    global gridsize
     global cellgroups
 
-    if len(grid) != cellgroups[2]:
+    if len(gridsize) != 3 or gridsize[0] <= 0 or gridsize[1] <= 0:
+        if printerr:
+            print("Invalid grid: dimensions must be positive")
+        return False
+
+    if len(grid) != gridsize[2]:
         if printerr:
             print("Invalid grid: ", grid, "\nGrid is incorrect size")
         return False
+    if len(cellgroups) != gridsize[2]:
+        if printerr:
+            print("Invalid grid: region data is incorrect size")
+        return False
+
     for i in range(len(grid)):
         if not grid[i].isdigit():
             if printerr:
                 print("Invalid grid: ", grid, "\nGrid must contain only digits")
             return False
+
+    for region in range(len(groupcells)):
+        size = len(groupcells[region])
+        if size <= 0 or size > 9:
+            if printerr:
+                print("Invalid grid: region", region + 1, "has invalid size", size)
+            return False
+
+        seen = set()
+        for cell in groupcells[region]:
+            if grid[cell] == "0":
+                continue
+            dig = int(grid[cell])
+            if dig < 1 or dig > size or dig in seen:
+                if printerr:
+                    print("Invalid grid: invalid or duplicate starting digit in region")
+                return False
+            seen.add(dig)
+
+    for i in range(gridsize[2]):
+        if grid[i] == "0":
+            continue
+        for neighbor in getcellneighbors(i):
+            if grid[neighbor] == grid[i]:
+                if printerr:
+                    print("Invalid grid: duplicate adjacent starting digit")
+                return False
 
     return True
 
@@ -93,23 +131,21 @@ def verifysolution(grid):
     global gridsize
     global groupcells
 
-    for groupi in range(len(groupcells)):
-        group = groupcells[groupi]
-        grouphas = [0 for i in range(len(group))]
+    for group in groupcells:
+        seen = set()
+        size = len(group)
 
         for cell in group:
             if grid[cell] == "0":
                 return False
 
-            grouphas[int(grid[cell]) - 1] += 1
-
-        for i in range(9):
-            if grouphas[i] != 1:
+            dig = int(grid[cell])
+            if dig < 1 or dig > size or dig in seen:
                 return False
+            seen.add(dig)
 
     for cell in range(gridsize[2]):
         c = grid[cell]
-
         for neighbor in getcellneighbors(cell):
             if grid[neighbor] == c:
                 return False
@@ -237,17 +273,16 @@ def getgroupcells(group: int):
 
 def getcellneighbors(cell: int):
     global gridsize
-    res = []
 
+    res = []
     cellrow = getcellrow(cell)
     cellcol = getcellcol(cell)
 
-    for r in range(cellrow - 1, cellrow + 2):
-        for c in range(cellcol - 1, cellcol + 2):
-            if r == cellrow and c == cellcol:
-                continue
-
-            res.append(r * gridsize[1] + c)
+    for r in range(max(0, cellrow - 1), min(gridsize[0], cellrow + 2)):
+        for c in range(max(0, cellcol - 1), min(gridsize[1], cellcol + 2)):
+            neighbor = r * gridsize[1] + c
+            if neighbor != cell:
+                res.append(neighbor)
 
     return res
 
@@ -357,37 +392,28 @@ def strlackschars(checkstr: str, chars: str):
 
     return (len(res) != 0, res)
 
-# Resets validdigs, remgroupsdigs
+# Resets validdigs and remgroupdigs
 def resetgridparams():
     global grid
     global gridsize
     global validdigs
     global remgroupdigs
-    
+
     validdigs.clear()
     for i in range(gridsize[2]):
-        maxint = len(getgroupcells(getcellgroup(i)))
-        validdigs.append("123456789"[:maxint])
+        region_size = len(getgroupcells(getcellgroup(i)))
+        validdigs.append("123456789"[:region_size])
+
     remgroupdigs.clear()
     for i in range(len(groupcells)):
-        maxint = len(getgroupcells(i))
-        remgroupdigs.append("123456789"[:maxint])
+        region_size = len(getgroupcells(i))
+        remgroupdigs.append("123456789"[:region_size])
 
     for i in range(gridsize[2]):
         c = grid[i]
         if c != "0":
-            validdigs[i] = c
+            updategridparams(i)
 
-            group = getcellgroup(i)
-
-            remgroupdigs[group] = remgroupdigs[group].replace(c, "")
-            for celli in getgroupcells(group):
-                if i == celli:
-                    continue
-                validdigs[celli] = validdigs[celli].replace(c, "")
-
-            for celli in getcellneighbors(i):
-                validdigs[celli] = validdigs[celli].replace(c, "")
 
 def updategridparams(i: int):
     global grid
@@ -400,12 +426,11 @@ def updategridparams(i: int):
         validdigs[i] = c
 
         group = getcellgroup(i)
-        
         remgroupdigs[group] = remgroupdigs[group].replace(c, "")
+
         for celli in getgroupcells(group):
-            if i == celli:
-                continue
-            validdigs[celli] = validdigs[celli].replace(c, "")
+            if i != celli:
+                validdigs[celli] = validdigs[celli].replace(c, "")
 
         for celli in getcellneighbors(i):
             validdigs[celli] = validdigs[celli].replace(c, "")
@@ -414,33 +439,35 @@ def updategridparams(i: int):
 def applyrules(rules: str = "*"):
     global grid
     global validdigs
-    global remcoldigs
-    global remrowdigs
-    global remunitdigs
+    global remgroupdigs
 
-    # BASIC RULE
+    # Only possible digit in a cell
     if rules == "*" or "o" in rules:
-        pass
+        for i in range(gridsize[2]):
+            if grid[i] == "0" and len(validdigs[i]) == 1:
+                return (True, f"o({i},{validdigs[i]})", [(i, validdigs[i])])
 
+    # Only possible place for a digit in its region
     if rules == "*" or "r" in rules:
-        pass
+        for region, region_cells in enumerate(groupcells):
+            for dig in remgroupdigs[region]:
+                possible = [cell for cell in region_cells
+                            if grid[cell] == "0" and dig in validdigs[cell]]
+                if len(possible) == 1:
+                    cell = possible[0]
+                    return (True, f"r({cell},{dig})", [(cell, dig)])
 
-    
 
-
-    #Returns (success, step, changes = list[celli: int, validdigs: str])
     return (False, "", [])
+
 
 def solvegrid(output: bool = False, outputargs = ["", False, False, False, False, "*", ""]):
     global grid
     global validdigs
-    global remcoldigs
-    global remrowdigs
-    global remunitdigs
+    global remgroupdigs
 
     start = grid.copy()
     steps = []
-
     resetgridparams()
 
     while not gridsolved():
@@ -464,8 +491,6 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
                 validdigs[change[0]] = change[1]
 
     if not verifysolution(grid):
-        # Something must have gone wrong, the solution is incorrect
-
         print("ERROR")
         exit(1)
 
@@ -483,7 +508,6 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
                 for step in steps:
                     print((" " if not outputargs[4] else "") + step, end="")
             print("")
-
         else:
             with open(outputargs[0], "a") as file:
                 if outputargs[2]:
@@ -495,7 +519,6 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
                     for step in steps:
                         file.write((" " if not outputargs[4] else "") + step)
                 file.write("\n")
-
 
     return grid
 
