@@ -648,100 +648,101 @@ def solvegrid(output: bool = False, outputargs = ["", False, False, False, False
 
     return grid
 
-def main():
-    global grid
+if __name__ == "__main__":
+    def main():
+        global grid
 
-    args = sys.argv[1:]
+        args = sys.argv[1:]
 
-    if not args:
-        printhelp()
-        return 0
-
-    mainarg = ""
-
-    outputfile = ""
-    outputsteps = False
-    outputstart = False
-    formatboards = False
-    allowedrules = allrules
-    solutionfilter = ""
-
-    skipnext = False
-
-    for i in range(0, len(args)):
-        if skipnext:
-            skipnext = False
-            continue
-        arg = args[i]
-
-        if arg == "--output":
-            if i == len(args):
-                print("Invalid syntax: --output requires file")
-                return 1
-
-            outputfile = args[i + 1]
-            skipnext = True
-        elif arg == "--steps":
-            outputsteps = True
-        elif arg == "--start":
-            outputstart = True
-        elif arg == "--format":
-            formatboards = True
-        elif arg == "--allow":
-            if i == len(args):
-                print("Invalid syntax: --allow requires ruleset")
-                return 1
-
-            allowedrules = args[i + 1]
-            skipnext = True
-        elif arg == "--disallow":
-            if i == len(args):
-                print("Invalid syntax: --disallow requires ruleset")
-                return 1
-
-            for c in args[i + 1]:
-                allowedrules = allowedrules.replace(c, "")
-            skipnext = True
-        elif arg == "-h" or arg == "--help":
+        if not args:
             printhelp()
             return 0
-        elif arg == "--rules":
-            printrules()
-            return 0
-        elif arg == "--filter":
-            if i == len(args):
-                print("Invalid syntax: --filter requires an argument")
+
+        mainarg = ""
+
+        outputfile = ""
+        outputsteps = False
+        outputstart = False
+        formatboards = False
+        allowedrules = allrules
+        solutionfilter = ""
+
+        skipnext = False
+
+        for i in range(0, len(args)):
+            if skipnext:
+                skipnext = False
+                continue
+            arg = args[i]
+
+            if arg == "--output":
+                if i == len(args):
+                    print("Invalid syntax: --output requires file")
+                    return 1
+
+                outputfile = args[i + 1]
+                skipnext = True
+            elif arg == "--steps":
+                outputsteps = True
+            elif arg == "--start":
+                outputstart = True
+            elif arg == "--format":
+                formatboards = True
+            elif arg == "--allow":
+                if i == len(args):
+                    print("Invalid syntax: --allow requires ruleset")
+                    return 1
+
+                allowedrules = args[i + 1]
+                skipnext = True
+            elif arg == "--disallow":
+                if i == len(args):
+                    print("Invalid syntax: --disallow requires ruleset")
+                    return 1
+
+                for c in args[i + 1]:
+                    allowedrules = allowedrules.replace(c, "")
+                skipnext = True
+            elif arg == "-h" or arg == "--help":
+                printhelp()
+                return 0
+            elif arg == "--rules":
+                printrules()
+                return 0
+            elif arg == "--filter":
+                if i == len(args):
+                    print("Invalid syntax: --filter requires an argument")
+                    return 1
+
+                solutionfilter = args[i+1]
+                skipnext = True
+            else:
+                mainarg = arg.rstrip()
+                break
+
+
+        if allowedrules == allrules:
+            allowedrules = "*"
+
+
+        if os.path.isfile(mainarg):
+            with open(mainarg, "r") as file:
+                for line in file:
+
+                    setgrid(line.rstrip())
+                    if not validategrid(False):
+                        continue
+
+                    solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules, solutionfilter])
+
+        else:
+            setgrid(mainarg)
+            if not validategrid(True):
+                print("Couldn't parse ", mainarg)
+                print("Invalid filename or grid")
                 return 1
 
-            solutionfilter = args[i+1]
-            skipnext = True
-        else:
-            mainarg = arg.rstrip()
-            break
-
-
-    if allowedrules == allrules:
-        allowedrules = "*"
-
-
-    if os.path.isfile(mainarg):
-        with open(mainarg, "r") as file:
-            for line in file:
-
-                setgrid(line.rstrip())
-                if not validategrid(False):
-                    continue
-
-                solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules, solutionfilter])
-
-    else:
-        setgrid(mainarg)
-        if not validategrid(True):
-            print("Couldn't parse ", mainarg)
-            print("Invalid filename or grid")
-            return 1
-
-        solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules, solutionfilter])
+            solvegrid(True, [outputfile, outputsteps, outputstart, False, formatboards, allowedrules, solutionfilter])
 
 
 
