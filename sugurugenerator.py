@@ -27,7 +27,7 @@ def printhelp():
     print("-h --help             Print this message")
     print("--rows <n>            Number of rows in the board (default 8)")
     print("--cols <n>            Number of columns in the board (default 8)")
-    print("--digs <n>            Minimum amount of starting digits)")
+    print("--digs <n>            Minimum amount of starting digits")
     print("--count <n>           Amount of boards to generate (default 1)")
     print("--solve               Output the solution after the board on the same line")
 

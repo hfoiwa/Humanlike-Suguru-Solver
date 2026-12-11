@@ -13,6 +13,9 @@ remgroupdigs = []
 
 allrules = "orbnps"
 
+# Maximum amount of rules the s-rule may apply after its assumption
+maxsearchdepth = 3
+
 
 def printhelp():
     print("Usage: ", sys.argv[0], " <file|grid>")
@@ -58,7 +61,10 @@ def printrules():
     # For example cells [2, 3], [2, 3, 4] with no 2 or 3 elsewhere means 4 can be removed
     print("p(x1,...,xn) These cells must all have the same set of digits")
 
-    print("s(x,y)       Basic recursive search, used when all other rules fail")
+    # For example s(5,3,o,14,2,r,6,1) means 3 can't be in cell 5, because then
+    # o(14,2) followed by r(6,1) leaves a contradiction
+    print("s(x,y,r1,...,rn) Digit y can't be in cell x, because assuming it and then applying")
+    print("                 the rules r1,...,rn creates a contradiction")
 
 def setgrid(gridstr: str):
     global grid
@@ -466,6 +472,111 @@ def updategridparams(i: int):
             validdigs[celli] = validdigs[celli].replace(c, "")
 
 
+# A contradiction is a cell with no valid digits,
+# or a region digit with no cell left where it can go
+def hascontradiction():
+    global grid
+    global validdigs
+    global remgroupdigs
+
+    for i in range(gridsize[2]):
+        if grid[i] == "0" and validdigs[i] == "":
+            return True
+
+    for region_cells, remaining in zip(groupcells, remgroupdigs):
+        for dig in remaining:
+            if findpossibledigincells(region_cells, dig) == -1:
+                return True
+
+    return False
+
+# Applies changes from a rule to a grid that may be contradictory
+# Returns False if a change turns out to be impossible
+def applysimchanges(changes):
+    global grid
+    global validdigs
+
+    for (cell, candidates) in changes:
+        if grid[cell] != "0":
+            if len(candidates) == 1 and candidates != grid[cell]:
+                return False
+            continue
+
+        remaining = "".join(dig for dig in validdigs[cell] if dig in candidates)
+        if remaining == "":
+            return False
+
+        if len(remaining) == 1:
+            grid[cell] = remaining
+            updategridparams(cell)
+        else:
+            validdigs[cell] = remaining
+
+    return True
+
+# Assumes dig is in cell and applies up to maxsearchdepth rules
+# Returns the list of rule strings leading to a contradiction, or None if there is none
+# Modifies the grid, so the caller has to restore it
+def findcontradiction(cell: int, dig: str, subrules: str):
+    global grid
+
+    grid[cell] = dig
+    updategridparams(cell)
+
+    steps = []
+    if hascontradiction():
+        return steps
+
+    for _ in range(maxsearchdepth):
+        (success, step, changes) = applyrules(subrules)
+        if not success:
+            return None
+
+        steps.append(step)
+
+        if not applysimchanges(changes) or hascontradiction():
+            return steps
+
+    return None
+
+# Proof by contradiction: if assuming a cell has a digit leads to a cell with
+# no valid digits using the other rules, the cell can't have that digit
+# Cells with the fewest valid digits are tried first
+def applysearch(rules: str):
+    global grid
+    global validdigs
+    global remgroupdigs
+
+    subrules = "orbnp" if rules == "*" else rules.replace("s", "")
+
+    savedgrid = grid.copy()
+    saveddigs = validdigs.copy()
+    savedrem = remgroupdigs.copy()
+
+    cells = [i for i in range(gridsize[2]) if grid[i] == "0" and len(validdigs[i]) >= 2]
+    cells.sort(key=lambda i: len(saveddigs[i]))
+
+    for cell in cells:
+        for dig in saveddigs[cell]:
+            steps = findcontradiction(cell, dig, subrules)
+
+            grid[:] = savedgrid
+            validdigs[:] = saveddigs
+            remgroupdigs[:] = savedrem
+
+            if steps is None:
+                continue
+
+            stepstr = f"s({cell},{dig}"
+            for step in steps:
+                stepstr += "," + step[0] + "," + step[2:-1]
+            stepstr += ")"
+
+            return (True, stepstr, [(cell, saveddigs[cell].replace(dig, ""))])
+
+    return (False, "", [])
+
+
 def applyrules(rules: str = "*"):
     global grid
     global validdigs
@@ -582,6 +693,10 @@ def applyrules(rules: str = "*"):
                     if changes:
                         cellstr = ",".join(str(cell) for cell in sorted(matching))
                         return (True, f"p({cellstr})", changes)
+
+    # Assume a digit and look for a contradiction, only when nothing else works
+    if rules == "*" or "s" in rules:
+        return applysearch(rules)
 
     return (False, "", [])
 
